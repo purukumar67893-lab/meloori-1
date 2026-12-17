@@ -2,6 +2,7 @@ import { memo, useEffect, useState } from 'react';
 import { Heart, ListPlus, Pause, Play, Plus } from 'lucide-react';
 import type { TrackItem, UserPlaylist, ViewRoute } from '../types/music';
 import { Artwork } from './Artwork';
+import { DownloadTrackButton } from './DownloadTrackButton';
 
 interface TrackRowProps {
   track: TrackItem;
@@ -181,6 +182,8 @@ export const TrackRow = memo(function TrackRow({
         >
           <Heart className={`w-4 h-4 ${isLiked ? 'fill-[#FF4D6D]' : ''}`} aria-hidden="true" />
         </button>
+
+        <DownloadTrackButton track={track} variant="icon" />
 
         <button
           type="button"

@@ -86,3 +86,25 @@ input[type="range"].studio-range::-moz-range-thumb {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+@keyframes meloori-marquee {
+  0%,
+  18% {
+    transform: translateX(0%);
+  }
+  82%,
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-meloori-marquee {
+  display: inline-flex;
+  width: max-content;
+  animation: meloori-marquee 12s linear infinite;
+}
+
+.animate-meloori-marquee:hover {
+  animation-play-state: paused;
+}
+

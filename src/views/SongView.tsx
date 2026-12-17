@@ -4,6 +4,7 @@ import { ytMusicApi } from '../lib/api';
 import { applyClientSeo, buildMusicRecordingGraph } from '../lib/seo';
 import type { LyricsResponse, SongDetailResponse, TrackItem, UserPlaylist, ViewRoute } from '../types/music';
 import { Artwork } from '../components/Artwork';
+import { DownloadTrackButton } from '../components/DownloadTrackButton';
 import { TrackRow } from '../components/TrackRow';
 
 interface SongViewProps {
@@ -227,6 +228,7 @@ export function SongView({
               <Heart aria-hidden="true" className={`w-4 h-4 ${liked ? 'fill-[#FF4D6D]' : ''}`} />
               <span>{liked ? 'Liked' : 'Like'}</span>
             </button>
+            <DownloadTrackButton track={track} variant="pill" />
             <button
               type="button"
               onClick={() => {

@@ -3,7 +3,6 @@ import { usePlaybackClock } from '../lib/playbackClock';
 import {
   CheckCircle2,
   ChevronDown,
-  ExternalLink,
   FileText,
   ListMusic,
   MonitorPlay,
@@ -21,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { LyricsResponse, TrackItem, ViewRoute } from '../types/music';
 import { Artwork } from './Artwork';
+import { DownloadTrackButton } from './DownloadTrackButton';
 
 interface NowPlayingViewProps {
   open: boolean;
@@ -160,25 +160,7 @@ export function NowPlayingView({
           )}
         </div>
 
-        <div className="flex items-center gap-2">
-          <a
-            href={
-              track.externalUrl ||
-              (track.audioUrl
-                ? track.audioUrl
-                : `https://music.youtube.com/watch?v=${encodeURIComponent(track.id)}`)
-            }
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={track.audioUrl ? 'Open audio source' : 'Open in YouTube Music'}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-zinc-200 text-xs font-medium transition-colors"
-          >
-            <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">
-              {track.audioUrl ? 'Source' : 'YouTube Music'}
-            </span>
-          </a>
-
+        <div className="flex items-center justify-end gap-2 min-w-[44px]">
           {!track.audioUrl && (
             <button
               type="button"
@@ -448,6 +430,11 @@ export function NowPlayingView({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              <DownloadTrackButton
+                track={track}
+                variant="mobile-icon"
+                className="p-2.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12]"
+              />
               <button
                 type="button"
                 onClick={() => setSubTab((t) => (t === 'queue' ? 'player' : 'queue'))}

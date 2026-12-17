@@ -1,6 +1,7 @@
 import { memo, useEffect } from 'react';
 import {
   Compass,
+  Download,
   Flame,
   Heart,
   History,
@@ -14,6 +15,7 @@ import {
   TrendingUp,
   X,
 } from 'lucide-react';
+import { useDownloads } from '../lib/downloadContext';
 import type { AuthUser } from '../lib/firebase';
 import type { UserPlaylist, ViewRoute } from '../types/music';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -51,6 +53,8 @@ export const Sidebar = memo(function Sidebar({
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
+  const { downloadedRecords } = useDownloads();
+
   useEffect(() => {
     if (!mobileOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -125,7 +129,13 @@ export const Sidebar = memo(function Sidebar({
           const Icon = item.icon;
           const isActive =
             route.view === item.id &&
-            !(route.view === 'library' && (route.tab === 'liked' || route.tab === 'recent' || route.playlistId));
+            !(
+              route.view === 'library' &&
+              (route.tab === 'liked' ||
+                route.tab === 'recent' ||
+                route.tab === 'downloads' ||
+                route.playlistId)
+            );
 
           return (
             <a
@@ -178,6 +188,25 @@ export const Sidebar = memo(function Sidebar({
               <span className="truncate">Liked Songs</span>
             </span>
             <span className="font-mono text-xs text-zinc-400 tabular-nums">{likedCount}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleNav({ view: 'library', tab: 'downloads' })}
+            aria-current={route.view === 'library' && route.tab === 'downloads' ? 'page' : undefined}
+            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-colors whitespace-nowrap ${
+              route.view === 'library' && route.tab === 'downloads'
+                ? 'bg-white/[0.09] text-white'
+                : 'text-zinc-400 hover:text-white hover:bg-white/[0.04]'
+            }`}
+          >
+            <span className="flex items-center gap-3 truncate">
+              <Download className="w-4 h-4 text-[#1ED760] shrink-0" strokeWidth={1.8} aria-hidden="true" />
+              <span className="truncate">Downloads</span>
+            </span>
+            <span className="font-mono text-xs text-zinc-400 tabular-nums">
+              {downloadedRecords.length}
+            </span>
           </button>
 
           <button

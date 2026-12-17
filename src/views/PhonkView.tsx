@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Flame, Headphones, Loader2, Play, RefreshCw, Sparkles } from 'lucide-react';
+import { Download, Flame, Headphones, Loader2, Play, RefreshCw, Sparkles } from 'lucide-react';
 import { ytMusicApi } from '../lib/api';
+import { useDownloads } from '../lib/downloadContext';
 import type { PhonkHubResponse, PhonkSubgenreMeta, TrackItem, UserPlaylist, ViewRoute } from '../types/music';
 import { MediaCard } from '../components/MediaCard';
 import { TrackRow } from '../components/TrackRow';
@@ -51,6 +52,7 @@ export function PhonkView({
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
+  const { downloadTracksBatch } = useDownloads();
 
   useEffect(() => {
     if (initialSubgenre) {
@@ -220,14 +222,24 @@ export function PhonkView({
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => onPlayTrack(data.royaltyFreeTracks[0], data.royaltyFreeTracks)}
-                  className="px-4 py-2 rounded-full bg-white/[0.1] hover:bg-white/[0.18] text-white text-xs font-semibold inline-flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-[#1ED760]" aria-hidden="true" />
-                  <span>Play Free Mix</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                  <button
+                    type="button"
+                    onClick={() => onPlayTrack(data.royaltyFreeTracks[0], data.royaltyFreeTracks)}
+                    className="px-4 py-2 rounded-full bg-white/[0.1] hover:bg-white/[0.18] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[#1ED760]" aria-hidden="true" />
+                    <span>Play Free Mix</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void downloadTracksBatch(data.royaltyFreeTracks)}
+                    className="px-3.5 py-2 rounded-full bg-[#141418] hover:bg-white/[0.1] border border-white/[0.1] text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[#1ED760]" aria-hidden="true" />
+                    <span>Save Offline</span>
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 xl:grid-cols-2 gap-x-6 gap-y-1">

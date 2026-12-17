@@ -6,6 +6,7 @@ import {
   updateMediaSessionPlaybackState,
   updateMediaSessionPositionState,
 } from '../lib/mediaSession';
+import { downloadsDb } from '../lib/downloadsDb';
 import type { TrackItem } from '../types/music';
 
 export interface AudioEngineHandle {
@@ -36,6 +37,10 @@ interface YouTubeAudioEngineProps {
 }
 
 function buildStreamUrl(videoId: string, trackHint?: TrackItem | null, refresh = false): string {
+  const offlineBlobUrl = !refresh ? downloadsDb.getCachedPlaybackUrlSync(videoId) : null;
+  if (offlineBlobUrl) {
+    return offlineBlobUrl;
+  }
   const directAudioUrl = trackHint?.audioUrl?.trim();
   if (directAudioUrl && /^https:\/\//i.test(directAudioUrl)) {
     return directAudioUrl;
@@ -115,6 +120,7 @@ export const YouTubeAudioEngine = memo(
     const isDirectNonYouTubeTrack = useCallback((id: string | null, hint?: TrackItem | null): boolean => {
       if (!id) return false;
       return (
+        Boolean(downloadsDb.getCachedPlaybackUrlSync(id)) ||
         id.startsWith('ia_') ||
         id.startsWith('cc_') ||
         id.startsWith('aud_') ||

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Play, Shuffle } from 'lucide-react';
+import { Download, Play, Shuffle } from 'lucide-react';
 import { ytMusicApi } from '../lib/api';
+import { useDownloads } from '../lib/downloadContext';
 import {
   applyClientSeo,
   buildMusicAlbumGraph,
@@ -54,6 +55,7 @@ export function DetailView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
+  const { downloadTracksBatch, downloadedIds } = useDownloads();
 
   useEffect(() => {
     let cancelled = false;
@@ -358,7 +360,7 @@ export function DetailView({
           )}
 
           {tracks.length > 0 && (
-            <div className="flex items-center gap-3 pt-2">
+            <div className="flex flex-wrap items-center gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => onPlayTrack(tracks[0], tracks)}
@@ -377,6 +379,18 @@ export function DetailView({
               >
                 <Shuffle aria-hidden="true" className="w-4 h-4" />
                 <span>Shuffle</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void downloadTracksBatch(tracks)}
+                className="h-10 px-4 rounded-lg bg-[#141418] hover:bg-white/[0.08] border border-white/[0.08] text-zinc-200 hover:text-white text-sm font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Download aria-hidden="true" className="w-4 h-4 text-[#1ED760]" />
+                <span>
+                  {tracks.every((t) => downloadedIds.has(t.id))
+                    ? 'Saved Offline'
+                    : `Download ${mode === 'album' ? 'Album' : 'Playlist'}`}
+                </span>
               </button>
             </div>
           )}

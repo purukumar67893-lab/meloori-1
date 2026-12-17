@@ -1,6 +1,7 @@
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
+import { Readable } from 'stream';
 import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
@@ -284,10 +285,10 @@ interface ResolvedAudioStream {
   url: string;
   mimeType: string;
   contentLength: number | null;
-  source: 'youtube' | 'saavn';
+  source: 'youtube' | 'saavn' | 'audius' | 'archive';
 }
 
-const STREAM_VIDEO_ID_RE = /^[a-zA-Z0-9_-]{6,20}$/;
+const STREAM_VIDEO_ID_RE = /^[a-zA-Z0-9_-]{6,120}$/;
 const MAX_VERCEL_CHUNK_BYTES = 1572864; // 1.5 MB per range chunk (safe under Vercel 4.5 MB response cap)
 
 function isAllowedMediaStreamUrl(rawUrl: string): boolean {
@@ -301,7 +302,9 @@ function isAllowedMediaStreamUrl(rawUrl: string): boolean {
       host === 'saavncdn.com' ||
       host.endsWith('.saavncdn.com') ||
       host === 'archive.org' ||
-      host.endsWith('.archive.org')
+      host.endsWith('.archive.org') ||
+      host === 'audius.co' ||
+      host.endsWith('.audius.co')
     );
   } catch {
     return false;
@@ -792,6 +795,77 @@ async function tryResolveYouTubeDirectStream(
   return null;
 }
 
+async function resolveAudiusAudioStream(
+  titleHint?: string,
+  artistHint?: string
+): Promise<ResolvedAudioStream | null> {
+  const rawTitle = cleanMatchText(titleHint || '');
+  const rawArtist = cleanMatchText(artistHint || '');
+  if (!rawTitle || rawTitle.length < 2) return null;
+
+  const q = [rawTitle, rawArtist].filter(Boolean).join(' ').trim();
+  const plan = buildSaavnMatchPlan(rawTitle, rawArtist, false);
+  if (!plan) return null;
+
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4500);
+    const res = await fetch(
+      `https://discoveryprovider.audius.co/v1/tracks/search?query=${encodeURIComponent(q)}&app_name=meloori`,
+      { signal: ctrl.signal }
+    );
+    clearTimeout(timer);
+    if (!res.ok) return null;
+
+    const json = (await res.json()) as {
+      data?: Array<{
+        id?: string;
+        title?: string;
+        is_streamable?: boolean;
+        user?: { name?: string };
+      }>;
+    };
+    const items = (json.data || []).filter(
+      (item) => item.is_streamable !== false && typeof item.id === 'string' && typeof item.title === 'string'
+    );
+    let bestId = '';
+    let bestScore = -1;
+    for (const item of items.slice(0, 8)) {
+      const score = scoreAudioCandidate(
+        plan.targets,
+        String(item.title || ''),
+        String(item.user?.name || '')
+      );
+      if (score > bestScore) {
+        bestScore = score;
+        bestId = String(item.id || '').replace(/[^a-zA-Z0-9_-]/g, '');
+      }
+    }
+
+    if (!bestId || bestScore < 42) return null;
+    const streamUrl = `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(bestId)}/stream?app_name=meloori`;
+    let contentLength: number | null = null;
+    let mimeType = 'audio/mpeg';
+    try {
+      const head = await fetch(streamUrl, { method: 'HEAD', redirect: 'follow' });
+      const len = Number.parseInt(head.headers.get('content-length') || '', 10);
+      if (Number.isFinite(len) && len > 0) contentLength = len;
+      const ctype = head.headers.get('content-type')?.split(';')[0]?.trim();
+      if (ctype && ctype.startsWith('audio/')) mimeType = ctype;
+    } catch {
+      // Optional metadata
+    }
+    return {
+      url: streamUrl,
+      mimeType,
+      contentLength,
+      source: 'audius',
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function resolveAudioStreamForVideo(
   videoId: string,
   forceRefresh = false,
@@ -824,6 +898,13 @@ async function resolveAudioStreamForVideo(
   const ytStream = await ytPromiseDirect;
   if (ytStream && isAllowedMediaStreamUrl(ytStream.url)) {
     return ytStream;
+  }
+
+  if (titleHint) {
+    const audiusStream = await resolveAudiusAudioStream(titleHint, artistHint).catch(() => null);
+    if (audiusStream && isAllowedMediaStreamUrl(audiusStream.url)) {
+      return setCached(cacheKey, audiusStream, 20 * 60 * 1000);
+    }
   }
 
   return null;
@@ -3894,6 +3975,300 @@ export async function createApiApp(): Promise<express.Express> {
 
   app.head('/api/ytmusic/stream/:videoId', handleAudioStreamRequest);
   app.get('/api/ytmusic/stream/:videoId', handleAudioStreamRequest);
+
+  // 10c. Same-Origin Range-Capable Audio File Download Proxy (Works for Desktop, Mobile, & Offline Downloads Library)
+  const sanitizeDownloadFilename = (title?: string, artist?: string, mimeType = 'audio/mpeg'): string => {
+    const ext = mimeType.includes('mp4')
+      ? 'm4a'
+      : mimeType.includes('webm')
+        ? 'webm'
+        : mimeType.includes('ogg')
+          ? 'ogg'
+          : 'mp3';
+    const rawBase = [title?.trim(), artist?.trim()].filter(Boolean).join(' - ') || 'Meloori Track';
+    const cleanBase = rawBase
+      .replace(/[\\/:*?"<>|\u0000-\u001F]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 96);
+    return `${cleanBase || 'Meloori Track'}.${ext}`;
+  };
+
+  const resolveDownloadStream = async (
+    videoId: string,
+    forceRefresh: boolean,
+    titleHint?: string,
+    artistHint?: string,
+    urlHint?: string
+  ): Promise<ResolvedAudioStream | null> => {
+    if (urlHint && isAllowedMediaStreamUrl(urlHint)) {
+      let contentLength: number | null = null;
+      let mimeType = urlHint.toLowerCase().includes('.mp3') ? 'audio/mpeg' : 'audio/mp4';
+      try {
+        const head = await fetch(urlHint, { method: 'HEAD', redirect: 'follow' });
+        const len = Number.parseInt(head.headers.get('content-length') || '', 10);
+        if (Number.isFinite(len) && len > 0) contentLength = len;
+        const ctype = head.headers.get('content-type')?.split(';')[0]?.trim();
+        if (ctype && ctype.startsWith('audio/')) mimeType = ctype;
+      } catch {
+        // Optional HEAD metadata
+      }
+      return {
+        url: urlHint,
+        mimeType,
+        contentLength,
+        source: urlHint.includes('archive.org') ? 'archive' : 'audius',
+      };
+    }
+
+    if (videoId.startsWith('aud_')) {
+      const audId = videoId.slice('aud_'.length).replace(/[^a-zA-Z0-9_-]/g, '');
+      if (!audId) return null;
+      const audUrl = `https://discoveryprovider.audius.co/v1/tracks/${encodeURIComponent(audId)}/stream?app_name=meloori`;
+      let contentLength: number | null = null;
+      let mimeType = 'audio/mpeg';
+      try {
+        const head = await fetch(audUrl, { method: 'HEAD', redirect: 'follow' });
+        const len = Number.parseInt(head.headers.get('content-length') || '', 10);
+        if (Number.isFinite(len) && len > 0) contentLength = len;
+        const ctype = head.headers.get('content-type')?.split(';')[0]?.trim();
+        if (ctype && ctype.startsWith('audio/')) mimeType = ctype;
+      } catch {
+        // Optional metadata
+      }
+      return { url: audUrl, mimeType, contentLength, source: 'audius' };
+    }
+
+    if (videoId.startsWith('cc_')) {
+      const identifier = videoId.slice('cc_'.length).replace(/[^a-zA-Z0-9_-]/g, '');
+      if (identifier) {
+        try {
+          const metaRes = await fetch(`https://archive.org/metadata/${encodeURIComponent(identifier)}`);
+          if (metaRes.ok) {
+            const metaJson = (await metaRes.json()) as {
+              files?: Array<{ name?: string; size?: string }>;
+            };
+            const mp3File = (metaJson.files || []).find(
+              (f) => typeof f.name === 'string' && f.name.toLowerCase().endsWith('.mp3')
+            );
+            if (mp3File?.name) {
+              const ccUrl = `https://archive.org/download/${encodeURIComponent(identifier)}/${mp3File.name
+                .split('/')
+                .map((seg) => encodeURIComponent(seg))
+                .join('/')}`;
+              if (isAllowedMediaStreamUrl(ccUrl)) {
+                const parsedSize = Number.parseInt(String(mp3File.size || ''), 10);
+                return {
+                  url: ccUrl,
+                  mimeType: 'audio/mpeg',
+                  contentLength: Number.isFinite(parsedSize) && parsedSize > 0 ? parsedSize : null,
+                  source: 'archive',
+                };
+              }
+            }
+          }
+        } catch {
+          // Fall through
+        }
+      }
+    }
+
+    return resolveAudioStreamForVideo(videoId, forceRefresh, titleHint, artistHint);
+  };
+
+  const handleAudioDownloadRequest = async (req: express.Request, res: express.Response) => {
+    const videoId = String(req.params.videoId || '').trim();
+    if (!STREAM_VIDEO_ID_RE.test(videoId)) {
+      res.setHeader('Cache-Control', 'no-store, max-age=0');
+      return res.status(400).json({ error: 'Invalid track ID' });
+    }
+
+    const abortController = new AbortController();
+    req.on('close', () => {
+      if (!res.writableEnded) {
+        abortController.abort();
+      }
+    });
+
+    const titleHint = typeof req.query.title === 'string' ? req.query.title.slice(0, 180) : undefined;
+    const artistHint = typeof req.query.artist === 'string' ? req.query.artist.slice(0, 120) : undefined;
+    const urlHint = typeof req.query.url === 'string' ? req.query.url.trim().slice(0, 600) : undefined;
+    const forceRefresh = req.query.refresh === '1';
+
+    try {
+      const resolved = await resolveDownloadStream(
+        videoId,
+        forceRefresh,
+        titleHint,
+        artistHint,
+        urlHint
+      );
+      if (!resolved) {
+        res.setHeader('Cache-Control', 'no-store, max-age=0');
+        return res.status(422).json({
+          error: 'Downloadable audio is unavailable for this track',
+          code: 'DOWNLOAD_UNAVAILABLE',
+        });
+      }
+
+      const fileName = sanitizeDownloadFilename(titleHint, artistHint, resolved.mimeType);
+      const asciiFallback = fileName.replace(/[^\x20-\x7E]/g, '_');
+      const disposition = `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+
+      const rawRange = typeof req.headers.range === 'string' ? req.headers.range.trim() : '';
+      let rangeStart = 0;
+      let rangeEnd: number | null = null;
+      let hasExplicitRange = false;
+
+      if (rawRange) {
+        const match = /^bytes=(\d+)-(\d*)$/i.exec(rawRange);
+        if (!match) {
+          if (resolved.contentLength) {
+            res.setHeader('Content-Range', `bytes */${resolved.contentLength}`);
+          }
+          return res.status(416).end();
+        }
+        hasExplicitRange = true;
+        rangeStart = Number.parseInt(match[1], 10);
+        rangeEnd = match[2] ? Number.parseInt(match[2], 10) : null;
+        if (
+          !Number.isFinite(rangeStart) ||
+          rangeStart < 0 ||
+          (resolved.contentLength !== null && rangeStart >= resolved.contentLength)
+        ) {
+          if (resolved.contentLength) {
+            res.setHeader('Content-Range', `bytes */${resolved.contentLength}`);
+          }
+          return res.status(416).end();
+        }
+      }
+
+      if (req.method === 'HEAD') {
+        res.status(200);
+        res.setHeader('Content-Type', resolved.mimeType);
+        res.setHeader('Content-Disposition', disposition);
+        res.setHeader('Accept-Ranges', 'bytes');
+        if (resolved.contentLength) {
+          res.setHeader('Content-Length', String(resolved.contentLength));
+        }
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        return res.end();
+      }
+
+      // If client explicitly requests a Range (chunked download safe for Vercel 4.5MB limit),
+      // fetch up to MAX_VERCEL_CHUNK_BYTES cleanly as 206 Partial Content.
+      if (hasExplicitRange) {
+        const maxEnd = rangeStart + MAX_VERCEL_CHUNK_BYTES - 1;
+        let targetEnd = rangeEnd !== null ? Math.min(rangeEnd, maxEnd) : maxEnd;
+        if (resolved.contentLength !== null) {
+          targetEnd = Math.min(targetEnd, resolved.contentLength - 1);
+        }
+        targetEnd = Math.max(rangeStart, targetEnd);
+
+        const headers: Record<string, string> = {
+          Range: `bytes=${rangeStart}-${targetEnd}`,
+        };
+        if (resolved.source === 'youtube') {
+          headers['User-Agent'] =
+            'com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)';
+        }
+
+        const upstream = await fetch(resolved.url, {
+          headers,
+          redirect: 'follow',
+          signal: abortController.signal,
+        });
+        if (!upstream.ok && upstream.status !== 206) {
+          res.setHeader('Cache-Control', 'no-store, max-age=0');
+          return res.status(422).json({
+            error: 'Upstream audio download rejected request',
+            code: 'DOWNLOAD_UNAVAILABLE',
+          });
+        }
+
+        const bodyBuffer = Buffer.from(await upstream.arrayBuffer());
+        const upstreamContentType =
+          upstream.headers.get('content-type')?.split(';')[0] || resolved.mimeType;
+        const upstreamContentRange = upstream.headers.get('content-range');
+        const totalMatch = upstreamContentRange ? /\/(\d+)$/.exec(upstreamContentRange) : null;
+        const knownTotal = totalMatch
+          ? Number.parseInt(totalMatch[1], 10)
+          : resolved.contentLength;
+        const actualEnd = rangeStart + Math.max(0, bodyBuffer.length - 1);
+        const totalLabel = knownTotal !== null ? String(knownTotal) : '*';
+
+        res.status(206);
+        res.setHeader('Content-Type', upstreamContentType);
+        res.setHeader('Content-Disposition', disposition);
+        res.setHeader('Accept-Ranges', 'bytes');
+        res.setHeader('Content-Range', upstreamContentRange || `bytes ${rangeStart}-${actualEnd}/${totalLabel}`);
+        res.setHeader('Content-Length', String(bodyBuffer.length));
+        res.setHeader('Cache-Control', 'private, max-age=3600');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        return res.send(bodyBuffer);
+      }
+
+      // Non-ranged full file download (native browser link or small track)
+      const fullHeaders: Record<string, string> = {};
+      if (resolved.source === 'youtube') {
+        fullHeaders['User-Agent'] =
+          'com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)';
+      }
+      const upstream = await fetch(resolved.url, {
+        headers: fullHeaders,
+        redirect: 'follow',
+        signal: abortController.signal,
+      });
+      if (!upstream.ok && upstream.status !== 206) {
+        res.setHeader('Cache-Control', 'no-store, max-age=0');
+        return res.status(422).json({
+          error: 'Upstream audio download rejected request',
+          code: 'DOWNLOAD_UNAVAILABLE',
+        });
+      }
+
+      const upstreamContentType =
+        upstream.headers.get('content-type')?.split(';')[0] || resolved.mimeType;
+      const upstreamLen = upstream.headers.get('content-length');
+      res.status(200);
+      res.setHeader('Content-Type', upstreamContentType);
+      res.setHeader('Content-Disposition', disposition);
+      res.setHeader('Accept-Ranges', 'bytes');
+      if (upstreamLen) {
+        res.setHeader('Content-Length', upstreamLen);
+      }
+      res.setHeader('Cache-Control', 'private, max-age=3600');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+
+      if (upstream.body) {
+        const nodeStream = Readable.fromWeb(upstream.body as Parameters<typeof Readable.fromWeb>[0]);
+        nodeStream.on('error', () => {
+          if (!res.writableEnded) res.end();
+        });
+        return nodeStream.pipe(res);
+      }
+
+      const fallbackBuf = Buffer.from(await upstream.arrayBuffer());
+      return res.send(fallbackBuf);
+    } catch (err) {
+      if (abortController.signal.aborted) {
+        if (!res.writableEnded) res.end();
+        return;
+      }
+      console.error('Error downloading audio:', err);
+      if (!res.headersSent) {
+        res.setHeader('Cache-Control', 'no-store, max-age=0');
+        return res.status(422).json({
+          error: 'Failed to download audio track',
+          code: 'DOWNLOAD_UNAVAILABLE',
+        });
+      }
+    }
+  };
+
+  app.head('/api/ytmusic/download/:videoId', handleAudioDownloadRequest);
+  app.get('/api/ytmusic/download/:videoId', handleAudioDownloadRequest);
 
   // Return clean JSON 404 for unknown /api/* paths
   app.all('/api/*', (_req, res) => {

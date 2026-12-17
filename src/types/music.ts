@@ -198,7 +198,7 @@ export type ViewRoute =
   | { view: 'artists' }
   | { view: 'playlists'; selectedMood?: MoodCategory }
   | { view: 'moods'; selectedMood?: MoodCategory }
-  | { view: 'library'; tab?: 'liked' | 'playlists' | 'recent'; playlistId?: string }
+  | { view: 'library'; tab?: 'liked' | 'playlists' | 'recent' | 'downloads'; playlistId?: string }
   | { view: 'account' }
   | { view: 'auth'; mode?: AuthMode; redirectTo?: ViewRoute; oobCode?: string }
   | { view: 'search'; query: string; filter: SearchFilterType }

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Analytics } from '@vercel/analytics/react';
 import { ytMusicApi, getLocalDateKey } from './lib/api';
+import { DownloadProvider } from './lib/downloadContext';
 import { playbackClock } from './lib/playbackClock';
 import {
   applyClientSeo,
@@ -185,6 +186,8 @@ function routeFromLocation(pathname: string, search: string): ViewRoute {
     }
     case '/library':
       return { view: 'library' };
+    case '/downloads':
+      return { view: 'library', tab: 'downloads' };
     case '/search':
       return { view: 'search', query: '', filter: 'all' };
     case '/account':
@@ -226,6 +229,7 @@ function pathnameFromRoute(next: ViewRoute): string | null {
     case 'phonk':
       return next.subgenre ? `/phonk?subgenre=${encodeURIComponent(next.subgenre)}` : '/phonk';
     case 'library':
+      if (next.tab === 'downloads') return '/downloads';
       return !next.tab && !next.playlistId ? '/library' : null;
     case 'search':
       return !next.query ? '/search' : null;
@@ -246,7 +250,7 @@ function pathnameFromRoute(next: ViewRoute): string | null {
   }
 }
 
-export default function App() {
+function AppContent() {
   // Navigation history stack initialized from current URL path
   const [history, setHistory] = useState<ViewRoute[]>(() => [
     routeFromLocation(
@@ -1121,7 +1125,7 @@ export default function App() {
   );
 
   const handleSelectLibraryTab = useCallback(
-    (tab: 'liked' | 'playlists' | 'recent', playlistId?: string) => {
+    (tab: 'liked' | 'playlists' | 'recent' | 'downloads', playlistId?: string) => {
       navigate({ view: 'library', tab, playlistId });
     },
     [navigate]
@@ -1311,7 +1315,7 @@ export default function App() {
       case 'phonk':
         return 'Phonk & Drift Station';
       case 'library':
-        return 'Your Library';
+        return route.tab === 'downloads' ? 'Downloads' : 'Your Library';
       case 'account':
         return 'Account';
       case 'auth':
@@ -1504,7 +1508,7 @@ export default function App() {
   }, [route, pageTitle, homeData, exploreData]);
 
   return (
-    <div className="h-[100dvh] w-full overflow-hidden flex flex-col bg-[#0B0B0E] text-[#F4F4F6]">
+    <div className="h-[100dvh] w-full overflow-hidden flex flex-col bg-black text-[#F4F4F6]">
       <div className="flex-1 min-h-0 flex">
         <Sidebar
           route={route}
@@ -1950,3 +1954,12 @@ export default function App() {
     </div>
   );
 }
+
+export default function App() {
+  return (
+    <DownloadProvider>
+      <AppContent />
+    </DownloadProvider>
+  );
+}
+

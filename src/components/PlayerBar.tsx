@@ -1,7 +1,5 @@
 import {
   CheckCircle2,
-  ChevronUp,
-  ExternalLink,
   FileText,
   ListMusic,
   MonitorPlay,
@@ -15,6 +13,7 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
+  SlidersHorizontal,
   Volume2,
   VolumeX,
   X,
@@ -23,6 +22,7 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { usePlaybackClock } from '../lib/playbackClock';
 import type { TrackItem, ViewRoute } from '../types/music';
 import { Artwork } from './Artwork';
+import { DownloadTrackButton } from './DownloadTrackButton';
 
 interface PlayerBarProps {
   track: TrackItem | null;
@@ -69,6 +69,76 @@ function formatTime(sec: number): string {
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
 
+function MarqueeTitle({
+  title,
+  onClick,
+}: {
+  title: string;
+  onClick: () => void;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const measureRef = useRef<HTMLSpanElement>(null);
+  const [overflows, setOverflows] = useState(false);
+
+  useEffect(() => {
+    const check = () => {
+      const container = containerRef.current;
+      const measure = measureRef.current;
+      if (!container || !measure) return;
+      setOverflows(measure.scrollWidth > container.clientWidth + 4);
+    };
+
+    check();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', check);
+      return () => window.removeEventListener('resize', check);
+    }
+    const ro = new ResizeObserver(check);
+    if (containerRef.current) ro.observe(containerRef.current);
+    return () => ro.disconnect();
+  }, [title]);
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="relative w-full text-left overflow-hidden focus-visible:outline-none focus-visible:underline cursor-pointer block"
+      aria-label={`Open full player for ${title}`}
+    >
+      {/* Hidden single-line width probe */}
+      <span
+        ref={measureRef}
+        aria-hidden="true"
+        className="pointer-events-none invisible absolute left-0 top-0 whitespace-nowrap text-[14px] md:text-[15px] font-bold tracking-[-0.01em]"
+      >
+        {title}
+      </span>
+
+      <div
+        ref={containerRef}
+        className={`w-full overflow-hidden ${
+          overflows
+            ? '[mask-image:linear-gradient(to_right,transparent,black_8px,black_calc(100%-16px),transparent)]'
+            : ''
+        }`}
+      >
+        {overflows ? (
+          <div className="animate-meloori-marquee whitespace-nowrap text-[14px] md:text-[15px] font-bold text-white leading-tight tracking-[-0.01em]">
+            <span className="pr-10">{title}</span>
+            <span className="pr-10" aria-hidden="true">
+              {title}
+            </span>
+          </div>
+        ) : (
+          <span className="block truncate whitespace-nowrap text-[14px] md:text-[15px] font-bold text-white leading-tight tracking-[-0.01em]">
+            {title}
+          </span>
+        )}
+      </div>
+    </button>
+  );
+}
+
 export const PlayerBar = memo(function PlayerBar({
   track,
   isPlaying,
@@ -102,26 +172,20 @@ export const PlayerBar = memo(function PlayerBar({
   onNavigate,
 }: PlayerBarProps) {
   const { currentTime, duration } = usePlaybackClock();
-  const [sleepMenuOpen, setSleepMenuOpen] = useState(false);
   const [deviceMenuOpen, setDeviceMenuOpen] = useState(false);
   const [customMinutes, setCustomMinutes] = useState('');
-  const sleepMenuRef = useRef<HTMLDivElement>(null);
   const deviceMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!sleepMenuOpen && !deviceMenuOpen) return;
+    if (!deviceMenuOpen) return;
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (sleepMenuRef.current && !sleepMenuRef.current.contains(target)) {
-        setSleepMenuOpen(false);
-      }
       if (deviceMenuRef.current && !deviceMenuRef.current.contains(target)) {
         setDeviceMenuOpen(false);
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setSleepMenuOpen(false);
         setDeviceMenuOpen(false);
       }
     };
@@ -131,45 +195,27 @@ export const PlayerBar = memo(function PlayerBar({
       document.removeEventListener('mousedown', handleOutside);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [sleepMenuOpen, deviceMenuOpen]);
+  }, [deviceMenuOpen]);
 
   const sleepActive = sleepRemainingSec !== null || sleepEndOfTrack;
-
   const effectiveDuration = duration > 0 ? duration : track?.durationSeconds || 0;
   const progressPct = effectiveDuration > 0 ? Math.min(100, (currentTime / effectiveDuration) * 100) : 0;
   const formattedTotal = effectiveDuration > 0 ? formatTime(effectiveDuration) : track?.duration || '0:00';
   const seekValueText = `${formatTime(currentTime)} of ${formattedTotal}`;
 
-  const externalTrackUrl = track
-    ? track.externalUrl ||
-      (track.audioUrl ? track.audioUrl : `https://music.youtube.com/watch?v=${encodeURIComponent(track.id)}`)
-    : null;
-  const externalLabel = track?.audioUrl ? 'Open Audio Source' : 'Open in YouTube Music';
-
   return (
     <footer
       aria-label="Music player controls"
-      className="mx-2 mb-1 rounded-xl bg-[#421A20] border border-white/[0.1] px-2.5 py-2 shadow-xl md:mx-0 md:mb-0 md:rounded-none md:bg-[#111116] md:border-x-0 md:border-b-0 md:border-t md:border-white/[0.09] md:shadow-none md:h-[84px] md:px-6 md:py-0 flex flex-col md:flex-row md:items-center md:justify-between gap-2 md:gap-4 shrink-0 z-40 relative"
+      className="mx-2 mb-1.5 md:mx-auto md:mb-3 md:w-[calc(100%-2rem)] md:max-w-[780px] rounded-xl bg-[#1D1D20]/95 backdrop-blur-xl border border-white/[0.08] px-2.5 pt-2 pb-2.5 shadow-[0_10px_30px_rgba(0,0,0,0.65)] shrink-0 z-40 relative"
     >
       {/* Inline playback error banner */}
       {playbackError && (
         <div
           role="status"
           aria-live="polite"
-          className="absolute -top-10 left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-t-lg bg-[#1F171A] border border-[#FF2D55]/40 text-xs text-zinc-200 flex items-center gap-3 shadow-lg whitespace-nowrap"
+          className="absolute -top-11 left-1/2 -translate-x-1/2 max-w-[92vw] px-3.5 py-1.5 rounded-lg bg-[#1F171A] border border-[#FF2D55]/40 text-xs text-zinc-200 flex items-center gap-3 shadow-lg whitespace-nowrap overflow-x-auto no-scrollbar"
         >
           <span>{playbackError}</span>
-          {externalTrackUrl && (
-            <a
-              href={externalTrackUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-white font-semibold hover:underline inline-flex items-center gap-1"
-            >
-              <span>{externalLabel}</span>
-              <ExternalLink className="w-3 h-3" aria-hidden="true" />
-            </a>
-          )}
           <button
             type="button"
             onClick={onNext}
@@ -180,37 +226,167 @@ export const PlayerBar = memo(function PlayerBar({
         </div>
       )}
 
-      {/* Connect to Device Dialog Popover (Accessible on Mobile & Desktop) */}
+      {/* Device & Quick Player Controls Popover */}
       {deviceMenuOpen && (
         <div
           ref={deviceMenuRef}
           role="dialog"
-          aria-label="Connect to a device"
-          className="absolute bottom-full right-2 md:right-6 mb-3 w-72 rounded-2xl bg-[#18181D] border border-white/[0.12] shadow-2xl p-4 z-50 space-y-3"
+          aria-label="Playback options and device output"
+          className="absolute bottom-full right-0 mb-3 w-[min(320px,calc(100vw-1.5rem))] rounded-2xl bg-[#18181D] border border-white/[0.12] shadow-2xl p-4 z-50 space-y-3"
         >
           <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold text-white">Connect to a device</span>
+            <span className="text-sm font-semibold text-white">Playback & Device</span>
             <button
               type="button"
               onClick={() => setDeviceMenuOpen(false)}
-              aria-label="Close device menu"
+              aria-label="Close playback menu"
               className="p-1 text-zinc-400 hover:text-white rounded cursor-pointer"
             >
               <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="rounded-xl bg-[#1ED760]/12 border border-[#1ED760]/35 px-3.5 py-3 flex items-center gap-3">
+          <div className="rounded-xl bg-[#1ED760]/12 border border-[#1ED760]/35 px-3.5 py-2.5 flex items-center gap-3">
             <MonitorSpeaker className="w-5 h-5 text-[#1ED760] shrink-0" aria-hidden="true" />
             <div className="min-w-0 flex-1">
               <div className="text-xs font-semibold text-[#1ED760]">Current Device</div>
               <div className="text-xs text-zinc-200 truncate">
-                {showVideo ? 'Video Embed Output' : 'HTML5 Background Audio · Active'}
+                {showVideo ? 'Video Embed Output' : 'Background Audio · Active'}
               </div>
             </div>
           </div>
 
-          <div className="space-y-1.5 pt-1">
+          {/* Quick Transport + Volume inside Popover */}
+          {track && (
+            <div className="rounded-xl bg-white/[0.04] border border-white/[0.06] p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={onToggleShuffle}
+                  aria-pressed={shuffle}
+                  aria-label="Toggle shuffle"
+                  className={`p-1.5 rounded-md cursor-pointer ${shuffle ? 'text-[#1ED760]' : 'text-zinc-400 hover:text-white'}`}
+                >
+                  <Shuffle className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onPrev}
+                  aria-label="Previous track"
+                  className="p-1.5 text-zinc-200 hover:text-white cursor-pointer"
+                >
+                  <SkipBack className="w-4 h-4 fill-current" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onTogglePlay}
+                  aria-label={isPlaying ? 'Pause' : 'Play'}
+                  className="w-8 h-8 rounded-full bg-white text-black flex items-center justify-center cursor-pointer"
+                >
+                  {isPlaying ? (
+                    <Pause className="w-4 h-4 fill-black" aria-hidden="true" />
+                  ) : (
+                    <Play className="w-4 h-4 fill-black ml-0.5" aria-hidden="true" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={onNext}
+                  aria-label="Next track"
+                  className="p-1.5 text-zinc-200 hover:text-white cursor-pointer"
+                >
+                  <SkipForward className="w-4 h-4 fill-current" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={onCycleRepeat}
+                  aria-label={`Repeat mode: ${repeat}`}
+                  className={`p-1.5 rounded-md cursor-pointer ${repeat !== 'off' ? 'text-[#1ED760]' : 'text-zinc-400 hover:text-white'}`}
+                >
+                  {repeat === 'one' ? (
+                    <Repeat1 className="w-4 h-4" aria-hidden="true" />
+                  ) : (
+                    <Repeat className="w-4 h-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onToggleMute}
+                  aria-label={muted ? 'Unmute' : 'Mute'}
+                  className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  {muted || volume === 0 ? (
+                    <VolumeX className="w-4 h-4" aria-hidden="true" />
+                  ) : (
+                    <Volume2 className="w-4 h-4" aria-hidden="true" />
+                  )}
+                </button>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={muted ? 0 : volume}
+                  onChange={(e) => onVolumeChange(Number(e.target.value))}
+                  aria-label="Volume"
+                  className="flex-1 accent-[#1ED760] h-1 cursor-pointer"
+                />
+                <span className="font-mono text-[11px] tabular-nums text-zinc-400 w-8 text-right">
+                  {muted ? 0 : volume}%
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Quick Action Buttons */}
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                onOpenNowPlaying();
+                setDeviceMenuOpen(false);
+              }}
+              disabled={!track}
+              className="px-3 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-xs font-medium text-zinc-200 flex items-center gap-2 disabled:opacity-40 cursor-pointer"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-zinc-300" aria-hidden="true" />
+              <span>Full Player</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onOpenPanelTab('queue');
+                setDeviceMenuOpen(false);
+              }}
+              className={`px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-2 cursor-pointer ${
+                queueOpen && activePanelTab === 'queue'
+                  ? 'bg-[#1ED760]/15 text-[#1ED760]'
+                  : 'bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200'
+              }`}
+            >
+              <ListMusic className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Queue</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onOpenPanelTab('lyrics');
+                setDeviceMenuOpen(false);
+              }}
+              className={`px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-2 cursor-pointer ${
+                queueOpen && activePanelTab === 'lyrics'
+                  ? 'bg-[#1ED760]/15 text-[#1ED760]'
+                  : 'bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200'
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Lyrics</span>
+            </button>
+
             <button
               type="button"
               disabled={!track}
@@ -218,78 +394,148 @@ export const PlayerBar = memo(function PlayerBar({
                 onToggleVideo();
                 setDeviceMenuOpen(false);
               }}
-              className="w-full px-3 py-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-left text-xs font-medium text-zinc-200 flex items-center justify-between disabled:opacity-40 transition-colors cursor-pointer"
+              className={`px-3 py-2 rounded-xl text-xs font-medium flex items-center gap-2 disabled:opacity-40 cursor-pointer ${
+                showVideo
+                  ? 'bg-[#1ED760]/15 text-[#1ED760]'
+                  : 'bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200'
+              }`}
             >
-              <span className="flex items-center gap-2.5">
-                <MonitorPlay className="w-4 h-4 text-zinc-300" aria-hidden="true" />
-                <span>{showVideo ? 'Switch to Audio-Only Mode' : 'Switch to Music Video Mode'}</span>
-              </span>
+              <MonitorPlay className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{showVideo ? 'Audio Mode' : 'Video Mode'}</span>
             </button>
+          </div>
 
-            {externalTrackUrl && (
-              <a
-                href={externalTrackUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => setDeviceMenuOpen(false)}
-                className="w-full px-3 py-2.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-left text-xs font-medium text-zinc-200 flex items-center justify-between transition-colors"
-              >
-                <span className="flex items-center gap-2.5">
-                  <ExternalLink className="w-4 h-4 text-zinc-300" aria-hidden="true" />
-                  <span>{externalLabel}</span>
+          {track && (
+            <div className="flex items-center justify-between gap-2 rounded-xl bg-white/[0.04] border border-white/[0.06] px-3 py-2">
+              <span className="text-xs font-medium text-zinc-200">Save audio offline</span>
+              <DownloadTrackButton track={track} variant="pill" />
+            </div>
+          )}
+
+          {/* Compact Sleep Timer */}
+          <div className="space-y-2 pt-1 border-t border-white/[0.08]">
+            <div className="flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
+                <Moon className="w-3.5 h-3.5 text-[#1ED760]" aria-hidden="true" />
+                <span>
+                  Sleep Timer
+                  {sleepRemainingSec !== null ? ` (${formatTime(sleepRemainingSec)})` : ''}
                 </span>
-              </a>
-            )}
+              </span>
+              {sleepActive && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCancelSleepTimer();
+                    setDeviceMenuOpen(false);
+                  }}
+                  className="text-xs font-medium text-[#1ED760] hover:underline cursor-pointer"
+                >
+                  Turn off
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-4 gap-1.5">
+              {[15, 30, 45, 60].map((mins) => (
+                <button
+                  key={mins}
+                  type="button"
+                  onClick={() => {
+                    onSetSleepTimer(mins);
+                    setDeviceMenuOpen(false);
+                  }}
+                  className="py-1.5 rounded-lg bg-[#222229] hover:bg-white/[0.12] text-[11px] font-mono text-zinc-200 cursor-pointer"
+                >
+                  {mins}m
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={!track}
+                onClick={() => {
+                  onToggleSleepEndOfTrack();
+                  setDeviceMenuOpen(false);
+                }}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium disabled:opacity-40 cursor-pointer ${
+                  sleepEndOfTrack
+                    ? 'bg-[#1ED760]/15 text-[#1ED760]'
+                    : 'bg-[#222229] hover:bg-white/[0.12] text-zinc-300'
+                }`}
+              >
+                End of track
+              </button>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const parsed = Number.parseInt(customMinutes, 10);
+                  if (Number.isFinite(parsed) && parsed > 0) {
+                    onSetSleepTimer(Math.min(480, parsed));
+                    setCustomMinutes('');
+                    setDeviceMenuOpen(false);
+                  }
+                }}
+                className="flex-1 flex items-center gap-1"
+              >
+                <input
+                  type="number"
+                  min={1}
+                  max={480}
+                  value={customMinutes}
+                  onChange={(e) => setCustomMinutes(e.target.value)}
+                  placeholder="Min"
+                  aria-label="Custom sleep timer minutes"
+                  className="w-full min-w-0 h-7 px-2 rounded-lg bg-[#0E0E12] border border-white/[0.1] text-xs text-white placeholder:text-zinc-500 font-mono"
+                />
+                <button
+                  type="submit"
+                  className="h-7 px-2.5 rounded-lg bg-[#1ED760] text-black text-[11px] font-semibold cursor-pointer"
+                >
+                  Set
+                </button>
+              </form>
+            </div>
           </div>
         </div>
       )}
 
-      {/* Main Row: Track Info + Compact Mobile Actions / Full Desktop Stack */}
-      <div className="flex items-center justify-between gap-2 md:contents">
-        {/* Left: Track Info with Clickable Artwork + Title to Open Full Player */}
-        <div className="flex items-center gap-2.5 md:gap-3 min-w-0 flex-1 md:flex-initial md:w-1/3 md:max-w-[340px]">
+      {/* Floating Mini-Player Row (Artwork + Scrolling Bold Title & Subtitle + Device + Plus + Play) */}
+      <div className="flex items-center justify-between gap-2.5">
+        {/* Left: Album Artwork + Scrolling Title + Artist */}
+        <div className="flex items-center gap-3 min-w-0 flex-1">
           {track ? (
             <>
               <button
                 type="button"
                 onClick={onOpenNowPlaying}
                 aria-label={`Open full player for ${track.title}`}
-                className="group relative w-10 h-10 md:w-12 md:h-12 shrink-0 rounded-md overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1ED760] cursor-pointer"
+                className="w-12 h-11 shrink-0 rounded-[6px] overflow-hidden bg-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1ED760] cursor-pointer"
               >
                 <Artwork
                   src={track.thumbnail}
                   alt={`${track.title} album cover`}
-                  className="w-full h-full"
+                  className="w-full h-full object-cover"
                   rounded="md"
                   width={48}
-                  height={48}
+                  height={44}
                   sizes="48px"
                 />
-                <div
-                  aria-hidden="true"
-                  className="hidden md:flex absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity items-center justify-center"
-                >
-                  <ChevronUp className="w-4 h-4 text-white" />
-                </div>
               </button>
 
-              <div className="min-w-0 flex-1">
-                <button
-                  type="button"
-                  onClick={onOpenNowPlaying}
-                  className="text-left text-[13px] md:text-sm font-semibold text-white truncate block w-full hover:underline cursor-pointer"
-                >
-                  {track.title}
-                </button>
-                <div className="text-[11px] md:text-xs text-zinc-300/90 md:text-zinc-400 truncate flex items-center gap-1">
+              <div className="min-w-0 flex-1 flex flex-col justify-center">
+                <MarqueeTitle title={track.title} onClick={onOpenNowPlaying} />
+                <div className="text-[12.5px] md:text-[13px] text-zinc-300/80 leading-tight truncate mt-0.5">
                   {track.artists.map((a, idx) => (
-                    <span key={`${a.name}-${idx}`} className="inline-flex items-center">
-                      {idx > 0 && <span className="mr-1">,</span>}
+                    <span key={`${a.name}-${idx}`} className="inline">
+                      {idx > 0 && ', '}
                       {a.id ? (
                         <button
                           type="button"
                           onClick={() => onNavigate({ view: 'artist', id: a.id! })}
-                          className="hover:text-white hover:underline truncate cursor-pointer"
+                          className="hover:text-white hover:underline cursor-pointer"
                         >
                           {a.name}
                         </button>
@@ -300,43 +546,32 @@ export const PlayerBar = memo(function PlayerBar({
                   ))}
                 </div>
               </div>
-
-              {/* Desktop Green Like/Check Button */}
-              <button
-                type="button"
-                onClick={() => onToggleLike(track)}
-                aria-pressed={isLiked}
-                aria-label={isLiked ? `Remove ${track.title} from Liked Songs` : `Add ${track.title} to Liked Songs`}
-                className={`hidden md:inline-flex p-2 rounded-md transition-colors shrink-0 cursor-pointer ${
-                  isLiked ? 'text-[#1ED760]' : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                {isLiked ? (
-                  <CheckCircle2 className="w-5 h-5 fill-[#1ED760] text-black" aria-hidden="true" />
-                ) : (
-                  <PlusCircle className="w-5 h-5" aria-hidden="true" />
-                )}
-              </button>
             </>
           ) : (
-            <div className="text-xs text-zinc-300/90 md:text-zinc-400 py-1.5">
-              Tap any track to play on Meloori
+            <div className="flex items-center gap-3 min-w-0 py-0.5">
+              <div className="w-12 h-11 rounded-[6px] bg-white/[0.06] border border-white/[0.06] flex items-center justify-center shrink-0">
+                <Play className="w-4 h-4 text-zinc-400" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-white truncate">Ready to play</div>
+                <div className="text-xs text-zinc-400 truncate">Tap any track to play on Meloori</div>
+              </div>
             </div>
           )}
         </div>
 
-        {/* Mobile Right Controls: Connect Device, Green Liked/Check, Play/Pause */}
-        <div className="flex md:hidden items-center gap-1 shrink-0">
+        {/* Right: Clean 3-Icon Cluster (Device, Plus/Check, Play/Pause) */}
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
           <button
             type="button"
             onClick={() => setDeviceMenuOpen((v) => !v)}
-            aria-label="Connect to a device"
+            aria-label="Connect to a device or open playback options"
             aria-expanded={deviceMenuOpen}
-            className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full transition-colors cursor-pointer ${
-              deviceMenuOpen ? 'text-[#1ED760]' : 'text-zinc-200 hover:text-white'
+            className={`w-10 h-10 flex items-center justify-center rounded-full transition-colors cursor-pointer ${
+              deviceMenuOpen || sleepActive ? 'text-[#1ED760]' : 'text-zinc-200 hover:text-white'
             }`}
           >
-            <MonitorSpeaker className="w-5 h-5" aria-hidden="true" />
+            <MonitorSpeaker className="w-[22px] h-[22px]" aria-hidden="true" />
           </button>
 
           {track && (
@@ -345,14 +580,14 @@ export const PlayerBar = memo(function PlayerBar({
               onClick={() => onToggleLike(track)}
               aria-pressed={isLiked}
               aria-label={isLiked ? `Remove ${track.title} from Liked Songs` : `Add ${track.title} to Liked Songs`}
-              className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-full transition-colors cursor-pointer ${
-                isLiked ? 'text-[#1ED760]' : 'text-zinc-200 hover:text-white'
+              className={`w-10 h-10 flex items-center justify-center rounded-full transition-colors cursor-pointer ${
+                isLiked ? 'text-[#1ED760]' : 'text-white hover:text-zinc-200'
               }`}
             >
               {isLiked ? (
-                <CheckCircle2 className="w-5 h-5 fill-[#1ED760] text-black" aria-hidden="true" />
+                <CheckCircle2 className="w-[22px] h-[22px] fill-[#1ED760] text-black" aria-hidden="true" />
               ) : (
-                <PlusCircle className="w-5 h-5" aria-hidden="true" />
+                <PlusCircle className="w-[22px] h-[22px]" aria-hidden="true" />
               )}
             </button>
           )}
@@ -363,7 +598,7 @@ export const PlayerBar = memo(function PlayerBar({
             disabled={!track}
             aria-busy={isBuffering}
             aria-label={isPlaying ? 'Pause' : 'Play'}
-            className="min-w-[40px] min-h-[40px] text-white hover:scale-105 active:scale-95 disabled:opacity-40 transition-transform flex items-center justify-center shrink-0 cursor-pointer"
+            className="w-10 h-10 text-white hover:scale-105 active:scale-95 disabled:opacity-35 transition-transform flex items-center justify-center shrink-0 cursor-pointer"
           >
             {isBuffering ? (
               <span
@@ -371,361 +606,42 @@ export const PlayerBar = memo(function PlayerBar({
                 className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin"
               />
             ) : isPlaying ? (
-              <Pause className="w-6 h-6 fill-white" aria-hidden="true" />
+              <Pause className="w-[22px] h-[22px] fill-white" aria-hidden="true" />
             ) : (
-              <Play className="w-6 h-6 fill-white ml-0.5" aria-hidden="true" />
+              <Play className="w-[22px] h-[22px] fill-white ml-0.5" aria-hidden="true" />
             )}
           </button>
         </div>
-
-        {/* Desktop Center Transport */}
-        <div className="hidden md:flex md:flex-1 md:max-w-xl md:flex-col md:justify-center md:gap-1.5 shrink-0">
-          <div className="flex items-center gap-5">
-            <button
-              type="button"
-              onClick={onToggleShuffle}
-              aria-pressed={shuffle}
-              aria-label="Toggle shuffle"
-              className={`p-1.5 rounded-md transition-colors cursor-pointer ${
-                shuffle ? 'text-[#1ED760]' : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <Shuffle className="w-4 h-4" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={onPrev}
-              disabled={!track}
-              aria-label="Previous track"
-              className="p-1.5 text-zinc-300 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
-            >
-              <SkipBack className="w-5 h-5 fill-current" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={onTogglePlay}
-              disabled={!track}
-              aria-busy={isBuffering}
-              aria-label={isPlaying ? 'Pause' : 'Play'}
-              className="w-9 h-9 rounded-full bg-white text-black hover:scale-105 active:scale-95 disabled:opacity-40 transition-transform flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              {isBuffering ? (
-                <span
-                  aria-hidden="true"
-                  className="w-4 h-4 border-2 border-black/30 border-t-black rounded-full animate-spin"
-                />
-              ) : isPlaying ? (
-                <Pause className="w-4 h-4 fill-black" aria-hidden="true" />
-              ) : (
-                <Play className="w-4 h-4 fill-black ml-0.5" aria-hidden="true" />
-              )}
-            </button>
-
-            <button
-              type="button"
-              onClick={onNext}
-              disabled={!track}
-              aria-label="Next track"
-              className="p-1.5 text-zinc-300 hover:text-white disabled:opacity-35 transition-colors cursor-pointer"
-            >
-              <SkipForward className="w-5 h-5 fill-current" aria-hidden="true" />
-            </button>
-
-            <button
-              type="button"
-              onClick={onCycleRepeat}
-              aria-label={`Repeat mode: ${repeat}`}
-              className={`p-1.5 rounded-md transition-colors cursor-pointer ${
-                repeat !== 'off' ? 'text-[#1ED760]' : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              {repeat === 'one' ? (
-                <Repeat1 className="w-4 h-4" aria-hidden="true" />
-              ) : (
-                <Repeat className="w-4 h-4" aria-hidden="true" />
-              )}
-            </button>
-          </div>
-
-          {/* Desktop inline scrubber */}
-          <div className="flex w-full items-center gap-2.5">
-            <span className="font-mono text-[11px] tabular-nums text-zinc-400 w-10 text-right shrink-0">
-              {formatTime(currentTime)}
-            </span>
-
-            <div className="relative flex-1 h-4 flex items-center">
-              <div className="w-full h-1 rounded-full bg-white/[0.15] overflow-hidden" aria-hidden="true">
-                <div
-                  className="h-full bg-[#1ED760] transition-[width] duration-150"
-                  style={{ width: `${progressPct}%` }}
-                />
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={effectiveDuration || 100}
-                step={1}
-                value={Math.min(currentTime, effectiveDuration || 100)}
-                disabled={!track || effectiveDuration === 0}
-                onChange={(e) => onSeek(Number(e.target.value))}
-                aria-label="Seek track position"
-                aria-valuetext={seekValueText}
-                className="studio-range absolute inset-0 w-full h-full opacity-0 hover:opacity-100 focus:opacity-100"
-              />
-            </div>
-
-            <span className="font-mono text-[11px] tabular-nums text-zinc-400 w-10 shrink-0">
-              {formattedTotal}
-            </span>
-          </div>
-        </div>
       </div>
 
-      {/* Mobile slim progress line along bottom edge of floating mini-player */}
+      {/* Bottom Slim Progress Track + White Indicator Dot */}
       {track && (
-        <div
-          className="md:hidden absolute inset-x-2 bottom-0 h-[2.5px] bg-white/20 rounded-full overflow-hidden"
-          aria-hidden="true"
-        >
-          <div
-            className="h-full bg-white transition-[width] duration-150"
-            style={{ width: `${progressPct}%` }}
+        <div className="absolute inset-x-2.5 bottom-0 h-3 flex items-end pb-[1px]">
+          <div className="w-full h-[2.5px] bg-white/20 rounded-full relative overflow-visible pointer-events-none">
+            <div
+              className="h-full bg-white rounded-full transition-[width] duration-150 relative"
+              style={{ width: `${progressPct}%` }}
+            >
+              <span
+                aria-hidden="true"
+                className="w-[5px] h-[5px] rounded-full bg-white absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 shadow-[0_0_4px_rgba(255,255,255,0.9)]"
+              />
+            </div>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={effectiveDuration || 100}
+            step={1}
+            value={Math.min(currentTime, effectiveDuration || 100)}
+            disabled={effectiveDuration === 0}
+            onChange={(e) => onSeek(Number(e.target.value))}
+            aria-label="Seek track position"
+            aria-valuetext={seekValueText}
+            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
           />
         </div>
       )}
-
-      {/* Desktop Right Controls */}
-      <div className="hidden md:flex items-center justify-end gap-1.5 md:w-1/3 md:max-w-[360px]">
-        {/* Sleep Timer Popover Trigger */}
-        <div ref={sleepMenuRef} className="relative">
-          <button
-            type="button"
-            onClick={() => setSleepMenuOpen((prev) => !prev)}
-            title="Sleep timer"
-            aria-label="Sleep timer"
-            aria-expanded={sleepMenuOpen}
-            aria-haspopup="dialog"
-            className={`h-8 px-2 rounded-lg transition-colors flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-              sleepActive || sleepMenuOpen
-                ? 'text-[#1ED760] bg-white/[0.08]'
-                : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
-            }`}
-          >
-            <Moon className="w-4 h-4 shrink-0" aria-hidden="true" />
-            {sleepRemainingSec !== null && (
-              <span className="font-mono text-[11px] tabular-nums font-medium">
-                {formatTime(sleepRemainingSec)}
-              </span>
-            )}
-            {sleepEndOfTrack && sleepRemainingSec === null && (
-              <span className="text-[11px] font-medium hidden sm:inline">End of track</span>
-            )}
-          </button>
-
-          {sleepMenuOpen && (
-            <div
-              role="dialog"
-              aria-label="Sleep timer settings"
-              className="absolute bottom-full right-0 mb-3 w-64 rounded-xl bg-[#16161C] border border-white/[0.1] shadow-2xl p-3.5 z-50 space-y-3"
-            >
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-white">Sleep Timer</span>
-                {sleepActive ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onCancelSleepTimer();
-                      setSleepMenuOpen(false);
-                    }}
-                    className="text-xs font-medium text-[#1ED760] hover:underline cursor-pointer"
-                  >
-                    Turn off
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setSleepMenuOpen(false)}
-                    aria-label="Close sleep timer menu"
-                    className="p-0.5 text-zinc-400 hover:text-white rounded cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-
-              {sleepRemainingSec !== null && (
-                <div className="px-3 py-2 rounded-lg bg-white/[0.05] flex items-center justify-between text-xs">
-                  <span className="text-zinc-400">Stopping in</span>
-                  <span className="font-mono tabular-nums font-semibold text-white">
-                    {formatTime(sleepRemainingSec)}
-                  </span>
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-1.5">
-                {[15, 30, 45, 60].map((mins) => (
-                  <button
-                    key={mins}
-                    type="button"
-                    onClick={() => {
-                      onSetSleepTimer(mins);
-                      setSleepMenuOpen(false);
-                    }}
-                    className="px-3 py-2 rounded-lg bg-[#1E1E26] hover:bg-white/[0.12] text-xs font-medium text-zinc-200 transition-colors text-left font-mono tabular-nums cursor-pointer"
-                  >
-                    {mins} min
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                disabled={!track}
-                onClick={() => {
-                  onToggleSleepEndOfTrack();
-                  setSleepMenuOpen(false);
-                }}
-                className={`w-full px-3 py-2 rounded-lg text-xs font-medium text-left transition-colors disabled:opacity-40 cursor-pointer ${
-                  sleepEndOfTrack
-                    ? 'bg-[#1ED760]/15 text-[#1ED760] border border-[#1ED760]/40'
-                    : 'bg-[#1E1E26] hover:bg-white/[0.12] text-zinc-200'
-                }`}
-              >
-                Stop after current track
-              </button>
-
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const parsed = Number.parseInt(customMinutes, 10);
-                  if (Number.isFinite(parsed) && parsed > 0) {
-                    onSetSleepTimer(Math.min(480, parsed));
-                    setCustomMinutes('');
-                    setSleepMenuOpen(false);
-                  }
-                }}
-                className="flex items-center gap-1.5 pt-1 border-t border-white/[0.08]"
-              >
-                <label htmlFor="sleep-timer-minutes" className="sr-only">
-                  Custom sleep timer minutes
-                </label>
-                <input
-                  id="sleep-timer-minutes"
-                  type="number"
-                  min={1}
-                  max={480}
-                  value={customMinutes}
-                  onChange={(e) => setCustomMinutes(e.target.value)}
-                  placeholder="Custom min"
-                  aria-label="Custom sleep timer minutes"
-                  className="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[#0E0E12] border border-white/[0.1] text-xs text-white placeholder:text-zinc-400 focus:outline-none focus:border-[#1ED760] font-mono tabular-nums"
-                />
-                <button
-                  type="submit"
-                  className="h-8 px-3 rounded-lg bg-[#1ED760] hover:bg-[#1FDF64] text-black text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  Set
-                </button>
-              </form>
-            </div>
-          )}
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setDeviceMenuOpen((v) => !v)}
-          title="Connect to a device"
-          aria-label="Connect to a device"
-          aria-expanded={deviceMenuOpen}
-          className={`p-2 rounded-lg transition-colors cursor-pointer ${
-            deviceMenuOpen ? 'text-[#1ED760] bg-white/[0.08]' : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
-          }`}
-        >
-          <MonitorSpeaker className="w-4 h-4" aria-hidden="true" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onOpenPanelTab('lyrics')}
-          title="Lyrics"
-          aria-label="Toggle lyrics"
-          aria-pressed={queueOpen && activePanelTab === 'lyrics'}
-          className={`p-2 rounded-lg transition-colors cursor-pointer ${
-            queueOpen && activePanelTab === 'lyrics'
-              ? 'text-[#1ED760] bg-white/[0.08]'
-              : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
-          }`}
-        >
-          <FileText className="w-4 h-4" aria-hidden="true" />
-        </button>
-
-        <button
-          type="button"
-          onClick={onToggleVideo}
-          title="Toggle video frame"
-          aria-label="Toggle music video"
-          aria-pressed={showVideo}
-          disabled={!track}
-          className={`p-2 rounded-lg transition-colors disabled:opacity-40 cursor-pointer ${
-            showVideo
-              ? 'text-[#1ED760] bg-white/[0.08]'
-              : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
-          }`}
-        >
-          <MonitorPlay className="w-4 h-4" aria-hidden="true" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onOpenPanelTab('queue')}
-          title="Up Next Queue"
-          aria-label="Toggle queue"
-          aria-pressed={queueOpen && activePanelTab === 'queue'}
-          className={`p-2 rounded-lg transition-colors cursor-pointer ${
-            queueOpen && activePanelTab === 'queue'
-              ? 'text-[#1ED760] bg-white/[0.08]'
-              : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
-          }`}
-        >
-          <ListMusic className="w-4 h-4" aria-hidden="true" />
-        </button>
-
-        <div className="flex items-center gap-2 ml-1 pl-2 border-l border-white/[0.08]">
-          <button
-            type="button"
-            onClick={onToggleMute}
-            aria-pressed={muted}
-            aria-label={muted ? 'Unmute' : 'Mute'}
-            className="p-1.5 text-zinc-400 hover:text-white transition-colors cursor-pointer"
-          >
-            {muted || volume === 0 ? (
-              <VolumeX className="w-4 h-4" aria-hidden="true" />
-            ) : (
-              <Volume2 className="w-4 h-4" aria-hidden="true" />
-            )}
-          </button>
-          <div className="relative w-20 h-4 flex items-center">
-            <div className="w-full h-1 rounded-full bg-white/[0.12] overflow-hidden" aria-hidden="true">
-              <div
-                className="h-full bg-zinc-200"
-                style={{ width: `${muted ? 0 : volume}%` }}
-              />
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={muted ? 0 : volume}
-              onChange={(e) => onVolumeChange(Number(e.target.value))}
-              aria-label="Volume"
-              aria-valuetext={`${muted ? 0 : volume} percent`}
-              className="studio-range absolute inset-0 w-full h-full opacity-0 hover:opacity-100 focus:opacity-100"
-            />
-          </div>
-        </div>
-      </div>
     </footer>
   );
 });
